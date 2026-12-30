@@ -5,17 +5,19 @@ let fail = 0, n = 0;
 function eq(got, want, name) { n++; if (got !== want) { fail++; console.log('FAIL', name, '\n   got ', JSON.stringify(got), '\n   want', JSON.stringify(want)); } }
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
 
-async function open({ loader, storage } = {}) {
+async function open({ loader, storage, ua, standalone, hash } = {}) {
   const errors = [];
   const { VirtualConsole } = require('jsdom');
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push(String(e.detail || e.message || e)));
   vc.on('error', e => errors.push(String(e)));
   const dom = new JSDOM(html, {
-    runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.test/', virtualConsole: vc,
+    runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.test/' + (hash || ''), virtualConsole: vc,
     beforeParse(window) {
       if (storage) for (const k in storage) window.localStorage.setItem(k, storage[k]);
       if (loader) Object.defineProperty(window, '__pesoLoadJson', { value: loader, writable: true });
+      if (ua) Object.defineProperty(window.navigator, 'userAgent', { value: ua, configurable: true });
+      if (standalone) Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
     }
   });
   await tick(60);
@@ -188,6 +190,32 @@ async function open({ loader, storage } = {}) {
   const kd = k => j.d.dispatchEvent(new j.w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
   ['1', '2', '*', '3', 'Enter'].forEach(kd);
   eq(j.$('exprLine').textContent, '36', 'keyboard works');
+  // Home Screen tip: only for iPhone visitors in the browser, and gone for good after the X.
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  eq(j.$('addHint').hidden, true, 'no Home Screen tip on a computer');
+  let h = await open({ ua: IPHONE });
+  eq(h.errors.length, 0, 'no script errors on iPhone: ' + h.errors.join(' | '));
+  eq(h.$('addHint').hidden, false, 'Home Screen tip shows on iPhone');
+  eq(/Share/.test(h.$('addHintText').textContent) && /Add to Home Screen/.test(h.$('addHintText').textContent), true, 'tip names Share and Add to Home Screen');
+  h.press('7', '+', '8', '=');
+  eq(h.$('totalLine').textContent, '$15.00 MXN', 'keypad works with the tip showing');
+  h.$('addHintClose').click();
+  eq(h.$('addHint').hidden, true, 'tip closes');
+  eq(!!h.w.localStorage.getItem('pesocalc.addhint.v1'), true, 'closing is remembered');
+  let h2 = await open({ ua: IPHONE, storage: { 'pesocalc.addhint.v1': h.w.localStorage.getItem('pesocalc.addhint.v1') } });
+  eq(h2.$('addHint').hidden, true, 'tip stays away after it was closed');
+  let h3 = await open({ ua: IPHONE, standalone: true });
+  eq(h3.$('addHint').hidden, true, 'no tip when opened from the Home Screen');
+  eq(h3.errors.length, 0, 'no script errors from the Home Screen: ' + h3.errors.join(' | '));
+  let h4 = await open({ hash: '#addhint' });
+  eq(h4.$('addHint').hidden, false, 'tip can be previewed on any device with #addhint');
+  // Head tags an iPhone reads when the page is added to the Home Screen.
+  const meta = name => { const m = j.d.querySelector('meta[name="' + name + '"]'); return m ? m.getAttribute('content') : null; };
+  eq(meta('apple-mobile-web-app-capable'), 'yes', 'opens full screen from the Home Screen');
+  eq(meta('apple-mobile-web-app-title'), 'Peso Calc', 'Home Screen name');
+  eq(meta('apple-mobile-web-app-status-bar-style'), 'black', 'black status bar');
+  eq(/viewport-fit=cover/.test(meta('viewport')), true, 'page reaches the screen edges');
+  eq(j.d.querySelector('link[rel="apple-touch-icon"]').getAttribute('href'), 'icon-180.png', 'Home Screen icon');
   console.log(n - fail, 'of', n, 'passed');
   process.exit(fail ? 1 : 0);
 })();

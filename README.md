@@ -11,7 +11,9 @@ this folder with any static web host.
   between visits. A rate can also be typed in.
 - **History:** saved in the browser on the device, when `=` is pressed or a sum is
   cleared with `C`.
-- **Home screen:** on a phone, the browser's "Add to Home Screen" opens it like an app.
+- **Home screen:** on a phone, the browser's "Add to Home Screen" opens it full screen
+  like an app. iPhone visitors see a one-time tip on how. `sw.js` keeps a copy on the
+  device so it still opens without a signal, with the last rate it had.
 
 ## Tests
 

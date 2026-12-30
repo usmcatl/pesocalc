@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Peso Calc</title>
 <meta name="claude:search" content="Peso Calc is a phone-sized currency calculator for Mexican pesos and US dollars. You add up amounts on a keypad, see the total in the other currency at a daily exchange rate, add a tip from four preset cards, and look back at a history of past answers. It has a black background with red and amber keys. Also a tip calculator and a USD to MXN converter.">
 <meta name="color-scheme" content="dark">
@@ -37,6 +37,7 @@
     color: var(--on-bg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
   }
   button {
     font: inherit;
@@ -66,6 +67,9 @@
     max-width: 480px;
     margin: 0 auto;
     padding: 10px 14px;
+    /* Opened from an iPhone Home Screen the page fills the whole screen, so keep
+       clear of the rounded corners and the bar at the bottom. */
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
   }
 
   /* Rate bar */
@@ -101,6 +105,26 @@
   .spin { animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  /* A one-time tip for iPhone visitors on adding the page to the Home Screen. */
+  #addHint {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 4px 4px 4px 12px;
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--dim);
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  #addHint[hidden] { display: none; }
+  #addHintText { flex: 1 1 auto; min-width: 0; }
+  #addHintText b { color: var(--on-bg); font-weight: 600; }
+  #addHintText svg { width: 14px; height: 16px; vertical-align: -3px; margin: 0 1px; }
+  #addHintClose { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; font-size: 15px; color: var(--dim); }
 
   /* Recent answers fill whatever space is left above the total, newest at the bottom. */
   #tape {
@@ -176,6 +200,9 @@
      little tighter so the keypad still fits, and recent answers move into History. */
   @media (max-height: 640px) {
     #app { padding: 6px 12px 8px; min-height: 470px; }
+    #app { padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px)); }
+    #addHint { margin-top: 4px; font-size: 12px; padding: 2px 2px 2px 10px; }
+    #addHintClose { width: 30px; height: 30px; }
     #rateMain { padding: 4px 4px 4px 12px; }
     #rateLine { font-size: 16px; }
     #rateSub { font-size: 11px; }
@@ -206,6 +233,7 @@
     max-width: 480px;
     margin: 0 auto;
     padding: 10px 14px 14px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
   }
   .sheet[hidden] { display: none; }
   .sheet-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 4px 0 10px; }
@@ -254,6 +282,11 @@
     <button id="rateEdit" class="rate-btn small" type="button" aria-label="Type an exchange rate">&#9998;&#xFE0E;</button>
     <button id="rateRefresh" class="rate-btn" type="button" aria-label="Update the exchange rate"><span id="rateSpin" aria-hidden="true">&#8635;</span></button>
   </header>
+
+  <div id="addHint" hidden>
+    <span id="addHintText">To keep Peso Calc as an app: in Safari, tap <b>Share</b> <svg viewBox="0 0 14 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10V1.5M4 4l3-2.8L10 4M4.5 6.5H2.2v8h9.6v-8H9.5"/></svg>, then <b>Add to Home Screen</b>.</span>
+    <button id="addHintClose" type="button" aria-label="Hide this tip">&#10005;&#xFE0E;</button>
+  </div>
 
   <section id="tape" aria-label="Recent answers"></section>
 
@@ -1005,12 +1038,51 @@ var Calc = (function () {
     });
   }
 
+  // ---- Home Screen (iPhone) ----
+  var HINT_KEY = 'pesocalc.addhint.v1';
+  function isTopPage() {
+    try { return window.self === window.top; } catch (e) { return false; }
+  }
+  function isIphone() {
+    var ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isOnHomeScreen() {
+    if (navigator.standalone === true) return true;
+    try { return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); } catch (e) { return false; }
+  }
+  // Shown once to iPhone visitors in the browser; gone for good after the X.
+  function setupAddHint() {
+    var hint = $('addHint');
+    // Adding "#addhint" to the address shows the tip on any device, to see how it looks.
+    var preview = /(^|[#&])addhint$/.test(location.hash || '');
+    if (!hint) return;
+    if (!preview && (!isTopPage() || !isIphone() || isOnHomeScreen() || load(HINT_KEY))) return;
+    hint.hidden = false;
+    $('addHintClose').addEventListener('click', function () {
+      hint.hidden = true;
+      save(HINT_KEY, { at: Date.now() });
+      render();
+    });
+  }
+  // Keeps a copy of the page on the device so it still opens without a signal.
+  function setupOffline() {
+    if (!isTopPage() || !('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+    var go = function () {
+      try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
+    };
+    if (document.readyState === 'complete') go();
+    else window.addEventListener('load', go);
+  }
+
   function start(given) {
     restore(given);
     buildTips();
     buildKeys();
     wire();
+    setupAddHint();
     render();
+    setupOffline();
     // A typed rate stays until it is changed; any other rate older than an hour is checked again.
     if (rate.src !== 'typed' && Date.now() - rate.at > RATE_MAX_AGE) {
       // The rate loader is set up by a module script that runs after this one,
