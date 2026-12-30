@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peso Calc</title>
+<meta name="claude:search" content="Peso Calc is a phone-sized currency calculator for Mexican pesos and US dollars. You add up amounts on a keypad, see the total in the other currency at a daily exchange rate, add a tip from four preset cards, and look back at a history of past answers. It has a black background with red and amber keys. Also a tip calculator and a USD to MXN converter.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<!-- Lets the page be added to a phone's home screen and open like an app. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Peso Calc">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root {
+    --bg: #000000;
+    --on-bg: #F5F5F5;
+    --surface: #161616;
+    --surface-variant: #242424;
+    --dim: #A3A3A3;
+    --red: #FF4D4D;
+    --on-red: #1A0000;
+    --red-container: #3D1114;
+    --on-red-container: #FFB3B0;
+    --amber: #FFB020;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--on-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  button:focus-visible { outline: 2px solid var(--on-red-container); outline-offset: 2px; }
+
+  /* The whole calculator: one phone-width column, as tall as the screen. */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 500px;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 10px 14px;
+  }
+
+  /* Rate bar */
+  #rate {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--surface);
+    border-radius: 16px;
+    padding: 4px 6px 4px 0;
+  }
+  #rateMain {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    padding: 6px 4px 6px 14px;
+    border-radius: 16px;
+  }
+  #rateLine { display: block; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #rateSub { display: block; font-size: 12px; color: var(--dim); margin-top: 1px; }
+  #rateSub.warn { color: var(--amber); }
+  .rate-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--red);
+  }
+  .rate-btn.small { font-size: 18px; color: var(--dim); }
+  .spin { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  /* Recent answers fill whatever space is left above the total, newest at the bottom. */
+  #tape {
+    flex: 1 1 0;
+    min-height: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    padding: 6px 2px 4px;
+  }
+  .tape-line {
+    flex: 0 0 auto;
+    display: block;
+    width: 100%;
+    text-align: right;
+    font-size: 13px;
+    line-height: 1.25;
+    color: var(--dim);
+    padding: 3px 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tape-line b { color: var(--on-bg); font-weight: 500; }
+
+  /* Total */
+  #display { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; }
+  .chips { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 8px; }
+  .chip { font-size: 13px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+  #historyBtn { background: var(--surface-variant); color: var(--on-bg); }
+  #modeBtn { background: var(--red-container); color: var(--on-red-container); }
+  #exprLine { width: 100%; text-align: right; color: var(--dim); font-size: 20px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
+  #totalLine { width: 100%; height: 56px; line-height: 56px; text-align: right; font-weight: 600; font-size: 44px; white-space: nowrap; overflow: hidden; }
+  #otherLine { width: 100%; text-align: right; color: var(--red); font-size: 24px; font-weight: 500; line-height: 1.3; white-space: nowrap; overflow: hidden; }
+  #tipLine { width: 100%; text-align: right; color: var(--dim); font-size: 13px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Tip cards */
+  #tips { flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .tip {
+    background: var(--surface);
+    border-radius: 14px;
+    border: 1.5px solid transparent;
+    padding: 7px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+  }
+  .tip[aria-pressed="true"] { background: var(--red-container); border-color: var(--red); }
+  .tip .pct { font-size: 16px; font-weight: 700; text-align: center; line-height: 1.3; }
+  .tip .ln { display: block; height: 17px; line-height: 17px; font-size: 12px; text-align: center; white-space: nowrap; overflow: hidden; }
+  .tip .ln.dim { color: var(--dim); }
+  .tip .ln.red { color: var(--red); }
+
+  /* Keypad: up to 412px tall as in the app, shorter when the screen is short. */
+  #keys {
+    flex: 0 1 412px;
+    min-height: 230px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .key { border-radius: 18px; background: var(--surface); color: var(--on-bg); font-size: 26px; font-weight: 500; }
+  .key.op { background: var(--red-container); color: var(--on-red-container); }
+  .key.eq { background: var(--red); color: var(--on-red); }
+  .key.edit { background: var(--surface-variant); color: var(--amber); }
+  .key:active, .tip:active, .chip:active, .rate-btn:active, #rateMain:active, .hist-item:active, .tape-line:active, .btn:active { filter: brightness(1.45); }
+
+  /* Short screens, such as a phone browser with its bars showing: everything a
+     little tighter so the keypad still fits, and recent answers move into History. */
+  @media (max-height: 640px) {
+    #app { padding: 6px 12px 8px; min-height: 470px; }
+    #rateMain { padding: 4px 4px 4px 12px; }
+    #rateLine { font-size: 16px; }
+    #rateSub { font-size: 11px; }
+    .rate-btn { width: 36px; height: 36px; }
+    #tape { min-height: 4px; padding: 0; }
+    .chips { margin-bottom: 4px; }
+    .chip { padding: 4px 10px; }
+    #exprLine { font-size: 16px; }
+    #totalLine { height: 42px; line-height: 42px; }
+    #otherLine { font-size: 20px; }
+    #tipLine { font-size: 12px; }
+    #tips { margin-top: 6px; gap: 6px; }
+    .tip { padding: 4px 3px; border-radius: 12px; }
+    .tip .pct { font-size: 14px; }
+    .tip .ln { height: 15px; line-height: 15px; }
+    #keys { margin-top: 6px; gap: 6px; min-height: 200px; }
+    .key { font-size: 22px; border-radius: 14px; }
+  }
+
+  /* Sheets: history and typing a rate */
+  .sheet {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    z-index: 10;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 10px 14px 14px;
+  }
+  .sheet[hidden] { display: none; }
+  .sheet-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 4px 0 10px; }
+  .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  .btn { font-size: 15px; padding: 10px 16px; border-radius: 999px; background: var(--surface-variant); color: var(--on-bg); }
+  .btn.red { background: var(--red); color: var(--on-red); font-weight: 600; }
+  .btn.amber { color: var(--amber); }
+  .note { font-size: 13px; color: var(--dim); margin: 0 0 10px; line-height: 1.4; }
+  #histList { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; }
+  .hist-item { display: block; width: 100%; text-align: left; background: var(--surface); border-radius: 14px; padding: 10px 12px; }
+  .hist-item .when { display: block; font-size: 12px; color: var(--dim); }
+  .hist-item .what { display: block; font-size: 15px; color: var(--dim); margin-top: 2px; overflow-wrap: anywhere; }
+  .hist-item .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 4px; flex-wrap: wrap; }
+  .hist-item .tot { font-size: 20px; font-weight: 600; }
+  .hist-item .oth { font-size: 16px; color: var(--red); font-weight: 500; }
+  .hist-item .rt { display: block; font-size: 12px; color: var(--dim); margin-top: 3px; }
+  #histEmpty { color: var(--dim); font-size: 15px; text-align: center; margin: 40px 10px; line-height: 1.5; }
+  .sheet-foot { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 12px; }
+  label.field { display: block; font-size: 14px; color: var(--dim); margin-bottom: 6px; }
+  #rateInput {
+    width: 100%;
+    font: inherit;
+    font-size: 28px;
+    font-weight: 600;
+    color: var(--on-bg);
+    background: var(--surface);
+    border: 1.5px solid var(--surface-variant);
+    border-radius: 14px;
+    padding: 12px 14px;
+    outline: none;
+  }
+  #rateInput:focus { border-color: var(--red); }
+  #rateError { color: var(--amber); font-size: 13px; min-height: 18px; margin: 6px 0 0; }
+  .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .stack .btn { width: 100%; padding: 14px 16px; font-size: 16px; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header id="rate">
+    <button id="rateMain" type="button" aria-label="Update the exchange rate">
+      <span id="rateLine">$1 USD = ? MXN</span>
+      <span id="rateSub">&nbsp;</span>
+    </button>
+    <button id="rateEdit" class="rate-btn small" type="button" aria-label="Type an exchange rate">&#9998;&#xFE0E;</button>
+    <button id="rateRefresh" class="rate-btn" type="button" aria-label="Update the exchange rate"><span id="rateSpin" aria-hidden="true">&#8635;</span></button>
+  </header>
+
+  <section id="tape" aria-label="Recent answers"></section>
+
+  <section id="display" aria-live="polite">
+    <div class="chips">
+      <button id="historyBtn" class="chip" type="button">History</button>
+      <button id="modeBtn" class="chip" type="button">Entering MXN &nbsp;&#8644;</button>
+    </div>
+    <div id="exprLine">0</div>
+    <div id="totalLine">$0.00 MXN</div>
+    <div id="otherLine">&asymp; $0.00 USD</div>
+    <div id="tipLine">No tip added</div>
+  </section>
+
+  <section id="tips" aria-label="Tips"></section>
+  <section id="keys" aria-label="Keypad"></section>
+</div>
+
+<div id="histSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="histTitle">
+  <div class="sheet-head">
+    <h2 id="histTitle">History</h2>
+    <button id="histClose" class="btn" type="button">Close</button>
+  </div>
+  <p class="note">An answer is saved when you press = or clear a sum with C. Tap one to carry on from it. History stays in this browser on this device.</p>
+  <div id="histList"></div>
+  <div class="sheet-foot">
+    <span id="histCount" class="note" style="margin:0"></span>
+    <button id="histClear" class="btn amber" type="button">Clear history</button>
+  </div>
+</div>
+
+<div id="rateSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="rateTitle">
+  <div class="sheet-head">
+    <h2 id="rateTitle">Exchange rate</h2>
+    <button id="rateCancel" class="btn" type="button">Cancel</button>
+  </div>
+  <form id="rateForm" novalidate>
+    <label class="field" for="rateInput">Pesos for $1 USD</label>
+    <input id="rateInput" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="19.85">
+    <p id="rateError" role="alert"></p>
+    <div class="stack">
+      <button id="rateSave" class="btn red" type="submit">Use this rate</button>
+      <button id="rateDaily" class="btn" type="button">Use the daily rate instead</button>
+    </div>
+  </form>
+  <p class="note" style="margin-top:16px">The daily rate is a mid-market rate from a free public source, updated once a day. A card or an exchange booth gives slightly fewer pesos per dollar. A rate you type stays until you change it or tap &#8635;.</p>
+</div>
+
+<!-- Loads the daily rate file. Kept in a script of its own: a browser too old to
+     understand it skips this block, and the calculator still runs on a typed rate. -->
+<script type="module">
+  window.__pesoLoadJson = (url) => import(url, { with: { type: "json" } }).then((m) => m.default);
+</script>
+
+<script>
+'use strict';
+
+/*CALC-START*/
+/**
+ * The calculator, ported from the Android app's Calc.kt.
+ * An expression is a plain string such as "2×45+30+15%".
+ * Percent works like a pocket calculator: "200+15%" adds 15% of the running
+ * total (230), "200−10%" takes 10% off (180), and "200×15%" is 15% of 200 (30).
+ * × and ÷ bind tighter than + and −, so "2×45+3×30" is 180.
+ */
+var Calc = (function () {
+  var PLUS = '+', MINUS = '\u2212', TIMES = '\u00D7', DIVIDE = '\u00F7', PERCENT = '%';
+  var OPERATORS = PLUS + MINUS + TIMES + DIVIDE;
+  var MAX_NUMBER_LENGTH = 12;
+
+  function isNumberChar(c) { return (c >= '0' && c <= '9') || c === '.'; }
+  function isOperator(c) { return c !== undefined && c !== '' && OPERATORS.indexOf(c) >= 0; }
+  function trimEnd(s, drop) {
+    var n = s.length;
+    while (n > 0 && drop(s.charAt(n - 1))) n--;
+    return s.slice(0, n);
+  }
+  function trimDot(s) { return trimEnd(s, function (c) { return c === '.'; }); }
+  function toNumber(text) {
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return null;
+    var n = Number(text);
+    return isFinite(n) ? n : null;
+  }
+  /** The digits and dot at the end of the expression: the number being typed. */
+  function trailingNumber(expr) {
+    var k = expr.length;
+    while (k > 0 && isNumberChar(expr.charAt(k - 1))) k--;
+    return expr.slice(k);
+  }
+
+  /** The expression without a half-typed ending ("12+", "12."). */
+  function settled(expr) {
+    return trimEnd(expr, function (c) { return isOperator(c) || c === '.'; });
+  }
+
+  /** The value of expr, or null when there is nothing (valid) to work out yet. */
+  function evaluate(expr) {
+    var s = settled(expr);
+    if (s === '') return null;
+    var i = 0;
+
+    // A number with an optional % sign: [value, carries a %].
+    function factor() {
+      var start = i;
+      while (i < s.length && isNumberChar(s.charAt(i))) i++;
+      var number = toNumber(s.slice(start, i));
+      if (number === null) return null;
+      var percent = i < s.length && s.charAt(i) === PERCENT;
+      if (percent) i++;
+      return [number, percent];
+    }
+
+    // Numbers joined by × and ÷. The flag says the term is a lone "N%",
+    // which + and − read as a share of the running total.
+    function term() {
+      var first = factor();
+      if (first === null) return null;
+      var value = first[0];
+      var lonePercent = first[1];
+      while (i < s.length && (s.charAt(i) === TIMES || s.charAt(i) === DIVIDE)) {
+        var op = s.charAt(i++);
+        var next = factor();
+        if (next === null) return null;
+        if (lonePercent) { value /= 100; lonePercent = false; }
+        var operand = next[1] ? next[0] / 100 : next[0];
+        value = op === TIMES ? value * operand : value / operand;
+      }
+      return [value, lonePercent];
+    }
+
+    var negative = s.charAt(0) === MINUS;
+    if (negative) i++;
+    var first = term();
+    if (first === null) return null;
+    var total = first[1] ? first[0] / 100 : first[0];
+    if (negative) total = -total;
+
+    while (i < s.length) {
+      var op = s.charAt(i++);
+      if (op !== PLUS && op !== MINUS) return null;
+      var next = term();
+      if (next === null) return null;
+      var amount = next[1] ? total * next[0] / 100 : next[0];
+      total = op === PLUS ? total + amount : total - amount;
+    }
+    return isFinite(total) ? total : null;
+  }
+
+  /** expr after pressing a digit ("0".."9", "00"), ".", "%" or an operator. */
+  function append(expr, key) {
+    var last = expr.length ? expr.charAt(expr.length - 1) : '';
+    var number = trailingNumber(expr);
+    if (/^\d+$/.test(key)) {
+      if (last === PERCENT) return expr;
+      if (number.length >= MAX_NUMBER_LENGTH) return expr;
+      // No leading zeros: "0" then "5" is "5", and "00" on its own is "0".
+      var stripped = key.replace(/^0+/, '') || '0';
+      if (number === '0') return expr.slice(0, -1) + stripped;
+      if (number === '') return expr + stripped;
+      return expr + key;
+    }
+    if (key === '.') {
+      if (last === PERCENT || number.indexOf('.') >= 0) return expr;
+      if (number === '') return expr + '0.';
+      return expr + '.';
+    }
+    if (key === PERCENT) {
+      if (number === '') return expr;
+      return trimDot(expr) + PERCENT;
+    }
+    if (key.length === 1 && isOperator(key)) {
+      if (expr === '') return expr;
+      // A second operator replaces the first.
+      if (isOperator(last)) return expr.length === 1 ? expr : expr.slice(0, -1) + key;
+      return trimDot(expr) + key;
+    }
+    return expr;
+  }
+
+  function backspace(expr) { return expr.slice(0, -1); }
+
+  /** A result written back as an expression, so the sum can carry on from it. */
+  function toExpression(value) {
+    var abs = Math.abs(value);
+    var plain;
+    if (abs >= 1e21) {
+      plain = BigInt(Math.round(abs)).toString();
+    } else {
+      plain = abs.toFixed(4);
+      if (plain.indexOf('.') >= 0) plain = plain.replace(/0+$/, '').replace(/\.$/, '');
+    }
+    if (plain === '0') return '0';
+    return value < 0 ? MINUS + plain : plain;
+  }
+
+  /** "2×45+30" as "2 × 45 + 30". */
+  function pretty(expr) {
+    var out = '';
+    for (var index = 0; index < expr.length; index++) {
+      var c = expr.charAt(index);
+      out += (isOperator(c) && index > 0) ? ' ' + c + ' ' : c;
+    }
+    return out;
+  }
+
+  /** True when the expression is more than one plain number. */
+  function isSum(expr) {
+    var s = settled(expr);
+    for (var index = 1; index < s.length; index++) {
+      var c = s.charAt(index);
+      if (isOperator(c) || c === PERCENT) return true;
+    }
+    return false;
+  }
+
+  return {
+    PLUS: PLUS, MINUS: MINUS, TIMES: TIMES, DIVIDE: DIVIDE, PERCENT: PERCENT,
+    evaluate: evaluate, append: append, backspace: backspace,
+    toExpression: toExpression, pretty: pretty, settled: settled, isSum: isSum
+  };
+})();
+/*CALC-END*/
+
+(function () {
+  var TIP_PERCENTS = [10, 15, 18, 20];
+  var KEYS = [
+    ['C', '\u232B', '%', '\u00F7'],
+    ['7', '8', '9', '\u00D7'],
+    ['4', '5', '6', '\u2212'],
+    ['1', '2', '3', '+'],
+    ['00', '0', '.', '=']
+  ];
+  var KEY_LABELS = { 'C': 'Clear', '\u232B': 'Backspace', '\u00F7': 'Divide', '\u00D7': 'Times', '\u2212': 'Minus', '+': 'Plus', '=': 'Equals', '%': 'Percent', '.': 'Decimal point' };
+  var RATE_MAX_AGE = 60 * 60 * 1000;
+  var HISTORY_MAX = 100;
+  var STORE = { rate: 'pesocalc.rate.v1', history: 'pesocalc.history.v1', state: 'pesocalc.state.v1' };
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // The rate this page was built with, used until a newer one loads or is typed.
+  var BUILT_IN_RATE = { mxnPerUsd: 19.9047, at: 0, date: '2026-12-28', src: 'builtin' };
+
+  // Free, key-less sources of the daily mid-market rate, tried in order: the same
+  // two the Android app uses. Some hosts do not let a page call them; then the
+  // rate comes from the public data file below, or is typed in.
+  var RATE_APIS = [
+    'https://open.er-api.com/v6/latest/USD',
+    'https://api.frankfurter.dev/v1/latest?base=USD&symbols=MXN'
+  ];
+
+  // Daily mid-market rates from a free public data set, served as a file that
+  // published pages are allowed to load. Dated files first, newest day first.
+  var RATE_FILE = '/v1/currencies/usd.min.json';
+  var RATE_HOSTS = {
+    dated: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@',
+    latest: [
+      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest',
+      'https://unpkg.com/@fawazahmed0/currency-api@latest'
+    ]
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---- storage (may be missing or refuse; the calculator works without it) ----
+  function load(key) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  }
+
+  // ---- state ----
+  var state = { expr: '', tip: 0, pesos: true };
+  var link = null;            // { id, expr }: the history entry the screen still shows
+  var history = [];
+  var rate = BUILT_IN_RATE;
+  var refreshing = false;
+  var refreshFailed = false;
+  var triedUrls = {};
+  var clearArmed = false;
+
+  function validExpr(text) { return typeof text === 'string' && text.length <= 300 && /^[0-9.+%\u2212\u00D7\u00F7]*$/.test(text); }
+  function validRate(n) { return typeof n === 'number' && isFinite(n) && n >= 0.01 && n <= 100000; }
+
+  function restore(given) {
+    var s = (given && typeof given.expr === 'string') ? given : load(STORE.state);
+    if (s && validExpr(s.expr)) {
+      state.expr = s.expr;
+      state.tip = TIP_PERCENTS.indexOf(s.tip) >= 0 ? s.tip : 0;
+      state.pesos = s.pesos !== false;
+      if (s.link && typeof s.link.id === 'string' && s.link.expr === state.expr) link = { id: s.link.id, expr: s.link.expr };
+    }
+    var h = load(STORE.history);
+    if (Array.isArray(h)) {
+      history = h.filter(function (e) {
+        return e && typeof e.id === 'string' && validExpr(e.expr) && typeof e.sub === 'number' && isFinite(e.sub) &&
+          typeof e.total === 'number' && isFinite(e.total) && typeof e.t === 'number' && validRate(e.rate);
+      }).slice(0, HISTORY_MAX);
+    }
+    var r = load(STORE.rate);
+    if (r && validRate(r.mxnPerUsd) && (r.src === 'live' || r.src === 'typed')) {
+      rate = { mxnPerUsd: r.mxnPerUsd, at: Number(r.at) || 0, date: typeof r.date === 'string' ? r.date : '', src: r.src };
+    }
+  }
+  function saveState() { save(STORE.state, { expr: state.expr, tip: state.tip, pesos: state.pesos, link: link }); }
+
+  // ---- formatting ----
+  function commas(amount) {
+    return amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function money(amount, code) { return '$' + commas(amount) + ' ' + code; }
+  function convert(amount, pesos, r) { return pesos ? amount / r : amount * r; }
+  function dayLabel(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? MONTHS[Number(m[2]) - 1] + ' ' + Number(m[3]) : '';
+  }
+  function ago(ms) {
+    var mins = Math.floor((Date.now() - ms) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + ' min ago';
+    var hours = Math.floor(mins / 60);
+    if (hours < 24) return hours + ' hr ago';
+    var days = Math.floor(hours / 24);
+    return days + (days === 1 ? ' day ago' : ' days ago');
+  }
+  function when(ms) {
+    var d = new Date(ms);
+    var h = d.getHours(), m = d.getMinutes();
+    var clock = ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM');
+    return MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + clock;
+  }
+  // Shrinks the text until it fits on one line.
+  function fit(el, max, min) {
+    var size = max;
+    el.style.fontSize = size + 'px';
+    while (size > min && el.scrollWidth > el.clientWidth) {
+      size -= 1;
+      el.style.fontSize = size + 'px';
+    }
+  }
+  // Long sums keep their end in view, with "…" in front.
+  function fitStart(el, text) {
+    el.textContent = text;
+    var cut = 0;
+    while (el.scrollWidth > el.clientWidth && cut < text.length - 4) {
+      cut += 1;
+      el.textContent = '\u2026' + text.slice(cut);
+    }
+  }
+
+  // ---- history ----
+  function entryText(e) {
+    return Calc.pretty(e.expr) + (e.tip ? ' + ' + e.tip + '% tip' : '');
+  }
+  function entryCodes(e) { return e.pesos ? ['MXN', 'USD'] : ['USD', 'MXN']; }
+  function findEntry(id) {
+    for (var i = 0; i < history.length; i++) if (history[i].id === id) return history[i];
+    return null;
+  }
+  function saveHistory() { save(STORE.history, history); }
+
+  /** Saves the answer on screen and ties it to the expression that now shows. */
+  function logAnswer(exprText, subtotal, shownExpr) {
+    var entry = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      t: Date.now(),
+      expr: Calc.settled(exprText),
+      sub: subtotal,
+      tip: state.tip,
+      pesos: state.pesos,
+      rate: rate.mxnPerUsd,
+      total: subtotal * (1 + state.tip / 100)
+    };
+    var top = history[0];
+    if (top && top.expr === entry.expr && top.tip === entry.tip && top.pesos === entry.pesos && top.total === entry.total) {
+      link = { id: top.id, expr: shownExpr };
+      return;
+    }
+    history.unshift(entry);
+    if (history.length > HISTORY_MAX) history.length = HISTORY_MAX;
+    saveHistory();
+    link = { id: entry.id, expr: shownExpr };
+  }
+  /** A tip or currency change right after "=" updates that saved answer. */
+  function relog() {
+    if (!link || link.expr !== state.expr) return;
+    var e = findEntry(link.id);
+    if (!e) { link = null; return; }
+    e.tip = state.tip;
+    e.pesos = state.pesos;
+    e.rate = rate.mxnPerUsd;
+    e.total = e.sub * (1 + e.tip / 100);
+    saveHistory();
+  }
+  function useEntry(e) {
+    state.expr = Calc.toExpression(e.sub);
+    state.tip = TIP_PERCENTS.indexOf(e.tip) >= 0 ? e.tip : 0;
+    state.pesos = e.pesos !== false;
+    link = { id: e.id, expr: state.expr };
+    closeSheets();
+    render();
+  }
+
+  // ---- keys ----
+  function press(key) {
+    if (key === 'C') {
+      var shown = link && link.expr === state.expr;
+      var value = Calc.evaluate(state.expr);
+      if (!shown && value !== null && value !== 0 && (Calc.isSum(state.expr) || state.tip > 0)) {
+        logAnswer(state.expr, value, '');
+      }
+      state.expr = '';
+      state.tip = 0;
+      link = null;
+    } else if (key === '\u232B') {
+      state.expr = Calc.backspace(state.expr);
+    } else if (key === '=') {
+      var result = Calc.evaluate(state.expr);
+      if (result !== null) {
+        var next = Calc.toExpression(result);
+        var already = link && link.expr === state.expr;
+        if (!already && (result !== 0 || Calc.isSum(state.expr))) logAnswer(state.expr, result, next);
+        else if (already) link.expr = next;
+        state.expr = next;
+      }
+    } else {
+      state.expr = Calc.append(state.expr, key);
+    }
+    if (link && link.expr !== state.expr) link = null;
+    render();
+  }
+  function toggleTip(percent) {
+    state.tip = state.tip === percent ? 0 : percent;
+    relog();
+    render();
+  }
+  function toggleMode() {
+    state.pesos = !state.pesos;
+    relog();
+    render();
+  }
+
+  // ---- rate ----
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error('timeout')); }, ms);
+      promise.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+    });
+  }
+  function readRate(data, fallbackDate) {
+    var r = data && data.usd ? Number(data.usd.mxn) : NaN;
+    if (!isFinite(r) || r < 1 || r > 1000) return null;
+    var date = (data && typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) ? data.date : fallbackDate;
+    return { mxnPerUsd: r, date: date };
+  }
+  // The shape both rate services answer with: { rates: { MXN: 19.85 }, ... }.
+  function readRates(data) {
+    var r = data && data.rates ? Number(data.rates.MXN) : NaN;
+    if (!isFinite(r) || r < 1 || r > 1000) return null;
+    var date = '';
+    if (typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+      date = data.date;
+    } else if (typeof data.time_last_update_unix === 'number' && isFinite(data.time_last_update_unix)) {
+      try { date = new Date(data.time_last_update_unix * 1000).toISOString().slice(0, 10); } catch (e) { date = ''; }
+    }
+    return { mxnPerUsd: r, date: date };
+  }
+  function fetchJson(url) {
+    if (typeof fetch !== 'function') return Promise.reject(new Error('no fetch'));
+    var stop = typeof AbortController === 'function' ? new AbortController() : null;
+    var request = Promise.resolve().then(function () {
+      return fetch(url, stop ? { signal: stop.signal, cache: 'no-store' } : { cache: 'no-store' });
+    }).then(function (response) {
+      if (!response.ok) throw new Error('http ' + response.status);
+      return response.json();
+    });
+    return withTimeout(request, 8000).then(null, function (error) {
+      if (stop) { try { stop.abort(); } catch (e) {} }
+      throw error;
+    });
+  }
+  // A browser remembers a file it could not load, so a second try needs a new address.
+  function fresh(url) {
+    if (!triedUrls[url]) { triedUrls[url] = 1; return url; }
+    return url + '?r=' + Date.now();
+  }
+  function fetchDailyRate() {
+    var tries = [];
+    // 1. The rate services, called directly.
+    RATE_APIS.forEach(function (url) {
+      tries.push(function () { return fetchJson(url).then(readRates); });
+    });
+    // 2. The data file, loaded the way a page hosted on claude.ai is allowed to.
+    var loadJson = window.__pesoLoadJson;
+    if (typeof loadJson === 'function') {
+      var files = [];
+      for (var back = 0; back < 4; back++) {
+        var day = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+        files.push([RATE_HOSTS.dated + day + RATE_FILE, day]);
+      }
+      RATE_HOSTS.latest.forEach(function (base) { files.push([base + RATE_FILE, '']); });
+      files.forEach(function (item) {
+        tries.push(function () {
+          return withTimeout(Promise.resolve().then(function () { return loadJson(fresh(item[0])); }), 8000)
+            .then(function (data) { return readRate(data, item[1]); });
+        });
+      });
+    }
+    // 3. The same data file, fetched plainly.
+    tries.push(function () {
+      return fetchJson(RATE_HOSTS.latest[0] + RATE_FILE).then(function (data) { return readRate(data, ''); });
+    });
+    var index = 0;
+    function next() {
+      if (index >= tries.length) return Promise.reject(new Error('no rate'));
+      var attempt = tries[index++];
+      return attempt().then(function (found) { return found || next(); }, next);
+    }
+    return next();
+  }
+  function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    renderRate();
+    fetchDailyRate().then(function (found) {
+      rate = { mxnPerUsd: found.mxnPerUsd, at: Date.now(), date: found.date, src: 'live' };
+      save(STORE.rate, rate);
+      refreshFailed = false;
+    }, function () {
+      refreshFailed = true;
+    }).then(function () {
+      refreshing = false;
+      render();
+    });
+  }
+  function setTypedRate(value) {
+    rate = { mxnPerUsd: value, at: Date.now(), date: '', src: 'typed' };
+    save(STORE.rate, rate);
+    refreshFailed = false;
+    render();
+  }
+
+  // ---- drawing ----
+  function renderRate() {
+    $('rateLine').textContent = '$1 USD = ' + rate.mxnPerUsd.toFixed(4) + ' MXN';
+    var sub = $('rateSub');
+    var day = dayLabel(rate.date);
+    var text, warn = false;
+    if (refreshing) {
+      text = 'Updating\u2026';
+    } else if (rate.src === 'typed') {
+      if (refreshFailed) { text = "Couldn't get the daily rate. Still using the one you typed."; warn = true; }
+      else text = 'Rate you typed, ' + ago(rate.at);
+    } else if (rate.src === 'live') {
+      if (refreshFailed) { text = "Couldn't update. Using the rate" + (day ? ' for ' + day : '') + ' from ' + ago(rate.at) + '.'; warn = true; }
+      else text = 'Daily rate' + (day ? ' for ' + day : '') + ', updated ' + ago(rate.at);
+    } else {
+      if (refreshFailed) { text = "Couldn't get today's rate. Using " + day + "'s. Tap \u270E to type one."; warn = true; }
+      else text = 'Rate for ' + day + '. Tap \u21BB to update.';
+    }
+    sub.textContent = text;
+    sub.className = warn ? 'warn' : '';
+    $('rateSpin').className = refreshing ? 'spin' : '';
+    $('rateSpin').style.display = 'inline-block';
+  }
+
+  var tipEls = [];
+  function buildTips() {
+    var box = $('tips');
+    TIP_PERCENTS.forEach(function (percent) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tip';
+      var pct = document.createElement('span'); pct.className = 'pct'; pct.textContent = percent + '%';
+      var l1 = document.createElement('span'); l1.className = 'ln dim';
+      var l2 = document.createElement('span'); l2.className = 'ln';
+      var l3 = document.createElement('span'); l3.className = 'ln red';
+      b.appendChild(pct); b.appendChild(l1); b.appendChild(l2); b.appendChild(l3);
+      b.addEventListener('click', function () { toggleTip(percent); });
+      box.appendChild(b);
+      tipEls.push({ percent: percent, button: b, tip: l1, total: l2, other: l3 });
+    });
+  }
+  function buildKeys() {
+    var box = $('keys');
+    KEYS.forEach(function (row) {
+      row.forEach(function (key) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var kind = key === '=' ? ' eq' : (key === 'C' || key === '\u232B') ? ' edit' : ('%\u00F7\u00D7\u2212+'.indexOf(key) >= 0 ? ' op' : '');
+        b.className = 'key' + kind;
+        // The extra character asks phones to draw the backspace sign as plain text.
+        b.textContent = key === '\u232B' ? key + '\uFE0E' : key;
+        if (KEY_LABELS[key]) b.setAttribute('aria-label', KEY_LABELS[key]);
+        b.addEventListener('click', function () { press(key); });
+        box.appendChild(b);
+      });
+    });
+  }
+
+  function renderTape() {
+    var box = $('tape');
+    box.textContent = '';
+    history.slice(0, 12).forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tape-line';
+      var codes = entryCodes(e);
+      b.appendChild(document.createTextNode(entryText(e) + ' = '));
+      var strong = document.createElement('b');
+      strong.textContent = money(e.total, codes[0]);
+      b.appendChild(strong);
+      b.appendChild(document.createTextNode('  \u2248 ' + money(convert(e.total, e.pesos !== false, e.rate), codes[1])));
+      b.setAttribute('aria-label', 'Use past answer ' + money(e.total, codes[0]));
+      b.addEventListener('click', function () { useEntry(e); });
+      box.appendChild(b);
+    });
+  }
+  function renderHistory() {
+    var list = $('histList');
+    list.textContent = '';
+    if (!history.length) {
+      var empty = document.createElement('p');
+      empty.id = 'histEmpty';
+      empty.textContent = 'No answers yet. Work something out and press = to save it here.';
+      list.appendChild(empty);
+    }
+    history.forEach(function (e) {
+      var codes = entryCodes(e);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hist-item';
+      var whenEl = document.createElement('span'); whenEl.className = 'when'; whenEl.textContent = when(e.t);
+      var what = document.createElement('span'); what.className = 'what'; what.textContent = entryText(e);
+      var row = document.createElement('span'); row.className = 'row';
+      var tot = document.createElement('span'); tot.className = 'tot'; tot.textContent = money(e.total, codes[0]);
+      var oth = document.createElement('span'); oth.className = 'oth';
+      oth.textContent = '\u2248 ' + money(convert(e.total, e.pesos !== false, e.rate), codes[1]);
+      row.appendChild(tot); row.appendChild(oth);
+      var rt = document.createElement('span'); rt.className = 'rt';
+      rt.textContent = 'At $1 USD = ' + e.rate.toFixed(4) + ' MXN' + (e.tip ? ', tip ' + money(e.total - e.sub, codes[0]) : '');
+      b.appendChild(whenEl); b.appendChild(what); b.appendChild(row); b.appendChild(rt);
+      b.addEventListener('click', function () { useEntry(e); });
+      list.appendChild(b);
+    });
+    $('histCount').textContent = history.length === 1 ? '1 answer' : history.length + ' answers';
+    $('histClear').hidden = !history.length;
+    $('histClear').textContent = clearArmed ? 'Tap again to clear' : 'Clear history';
+  }
+
+  function render() {
+    var entered = state.pesos ? 'MXN' : 'USD';
+    var other = state.pesos ? 'USD' : 'MXN';
+    var value = Calc.evaluate(state.expr);
+    var subtotal = value === null ? 0 : value;
+    var total = subtotal * (1 + state.tip / 100);
+
+    $('modeBtn').textContent = 'Entering ' + entered + ' \u00A0\u21C4';
+    $('historyBtn').textContent = history.length ? 'History \u00B7 ' + history.length : 'History';
+    fitStart($('exprLine'), Calc.pretty(state.expr) || '0');
+    var compact = window.innerHeight <= 640;
+    $('totalLine').textContent = money(total, entered);
+    fit($('totalLine'), compact ? 34 : 44, 18);
+    $('otherLine').textContent = '\u2248 ' + money(convert(total, state.pesos, rate.mxnPerUsd), other);
+    fit($('otherLine'), compact ? 20 : 24, 13);
+    $('tipLine').textContent = state.tip === 0 ? 'No tip added'
+      : 'Includes ' + state.tip + '% tip: ' + money(total - subtotal, entered);
+
+    tipEls.forEach(function (t) {
+      var tip = subtotal * t.percent / 100;
+      t.button.setAttribute('aria-pressed', state.tip === t.percent ? 'true' : 'false');
+      t.tip.textContent = '+' + commas(tip) + ' tip';
+      t.total.textContent = money(subtotal + tip, entered);
+      t.other.textContent = money(convert(subtotal + tip, state.pesos, rate.mxnPerUsd), other);
+      var lineMax = compact ? 11 : 12;
+      fit(t.tip, lineMax, 7); fit(t.total, lineMax, 7); fit(t.other, lineMax, 7);
+    });
+
+    renderRate();
+    renderTape();
+    if (!$('histSheet').hidden) renderHistory();
+    saveState();
+  }
+
+  // ---- sheets ----
+  function closeSheets() {
+    $('histSheet').hidden = true;
+    $('rateSheet').hidden = true;
+    clearArmed = false;
+  }
+  function openHistory() {
+    clearArmed = false;
+    $('histSheet').hidden = false;
+    renderHistory();
+  }
+  function openRate() {
+    $('rateInput').value = rate.mxnPerUsd.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+    $('rateError').textContent = '';
+    $('rateSheet').hidden = false;
+    try { $('rateInput').focus(); $('rateInput').select(); } catch (e) {}
+  }
+  function sheetOpen() { return !$('histSheet').hidden || !$('rateSheet').hidden; }
+
+  function wire() {
+    $('rateMain').addEventListener('click', refresh);
+    $('rateRefresh').addEventListener('click', refresh);
+    $('rateEdit').addEventListener('click', openRate);
+    $('modeBtn').addEventListener('click', toggleMode);
+    $('historyBtn').addEventListener('click', openHistory);
+    $('histClose').addEventListener('click', closeSheets);
+    $('histClear').addEventListener('click', function () {
+      if (!clearArmed) { clearArmed = true; renderHistory(); return; }
+      history = [];
+      link = null;
+      clearArmed = false;
+      saveHistory();
+      render();
+    });
+    $('rateCancel').addEventListener('click', closeSheets);
+    $('rateDaily').addEventListener('click', function () {
+      closeSheets();
+      refresh();
+    });
+    $('rateForm').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var text = $('rateInput').value.trim().replace(',', '.');
+      var value = /^\d*\.?\d+$|^\d+\.$/.test(text) ? Number(text) : NaN;
+      if (!isFinite(value) || value < 1 || value > 1000) {
+        $('rateError').textContent = 'Type the pesos for one dollar, like 19.85.';
+        return;
+      }
+      closeSheets();
+      setTypedRate(value);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (sheetOpen()) { if (event.key === 'Escape') closeSheets(); return; }
+      var map = { '+': '+', '-': '\u2212', '*': '\u00D7', 'x': '\u00D7', 'X': '\u00D7', '/': '\u00F7', '%': '%', '.': '.', ',': '.', 'Enter': '=', '=': '=', 'Backspace': '\u232B', 'Escape': 'C', 'Delete': 'C', 'c': 'C', 'C': 'C' };
+      var key = /^[0-9]$/.test(event.key) ? event.key : map[event.key];
+      if (!key) return;
+      event.preventDefault();
+      press(key);
+    });
+    // Lets pressed keys light up on iPhone.
+    document.addEventListener('touchstart', function () {}, { passive: true });
+    window.addEventListener('resize', render);
+    setInterval(renderRate, 30000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && rate.src !== 'typed' && Date.now() - rate.at > RATE_MAX_AGE) refresh();
+    });
+  }
+
+  function start(given) {
+    restore(given);
+    buildTips();
+    buildKeys();
+    wire();
+    render();
+    // A typed rate stays until it is changed; any other rate older than an hour is checked again.
+    if (rate.src !== 'typed' && Date.now() - rate.at > RATE_MAX_AGE) {
+      // The rate loader is set up by a module script that runs after this one,
+      // so wait until the page has finished loading.
+      if (document.readyState === 'complete') refresh();
+      else window.addEventListener('load', refresh);
+    }
+  }
+
+  // Keeps the sum on screen when the page is updated while open.
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(function () { return { expr: state.expr, tip: state.tip, pesos: state.pesos, link: link }; });
+  if (hot && hot.ready) hot.ready(start);
+  else start((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>
